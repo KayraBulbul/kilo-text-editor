@@ -27,10 +27,10 @@
 
 enum editorKey {
   BACKSPACE = 127,
-  ARROW_LEFT = 1000,
-  ARROW_RIGHT,
-  ARROW_UP,
-  ARROW_DOWN,
+  LEFT = 1000,
+  RIGHT,
+  UP,
+  DOWN,
   DEL_KEY,
   HOME_KEY,
   END_KEY,
@@ -54,6 +54,7 @@ struct editorConfig {
   int coloff;
   int screenrows;
   int screencols;
+  int mode;
   int numrows;
   erow *row;
   int dirty;
@@ -116,8 +117,11 @@ int editorReadKey() {
   if (c == '\x1b') {
     char seq[3];
 
-    if (read(STDIN_FILENO, &seq[0], 1) != 1)
+    if (read(STDIN_FILENO, &seq[0], 1) != 1) {
+      if (E.mode)
+        E.mode = 0;
       return '\x1b';
+    }
     if (read(STDIN_FILENO, &seq[1], 1) != 1)
       return '\x1b';
 
@@ -145,14 +149,6 @@ int editorReadKey() {
         }
       } else {
         switch (seq[1]) {
-        case 'A':
-          return ARROW_UP;
-        case 'B':
-          return ARROW_DOWN;
-        case 'C':
-          return ARROW_RIGHT;
-        case 'D':
-          return ARROW_LEFT;
         case 'F':
           return END_KEY;
         case 'H':
@@ -170,7 +166,28 @@ int editorReadKey() {
 
     return '\x1b';
   } else {
-    return c;
+    if (!E.mode) {
+      switch (c) {
+      case 'h':
+        return LEFT;
+      case 'j':
+        return DOWN;
+      case 'k':
+        return UP;
+      case 'l':
+        return RIGHT;
+      case CTRL_KEY('s'):
+        E.mode = 1;
+      case CTRL_KEY('q'):
+        return c;
+      case 'i':
+        E.mode = 1;
+      default:
+        return '\x1b';
+      }
+    } else {
+      return c;
+    }
   }
 }
 
@@ -405,6 +422,7 @@ void editorSave() {
     E.filename = editorPrompt("Save as: %s (ESC to cancel)");
     if (E.filename == NULL) {
       editorSetStatusMessage("Save aborted");
+      E.mode = 0;
       return;
     }
   }
@@ -420,6 +438,7 @@ void editorSave() {
         free(buf);
         E.dirty = 0;
         editorSetStatusMessage("%d bytes written to disk", len);
+        E.mode = 0;
         return;
       }
     }
@@ -427,6 +446,7 @@ void editorSave() {
   }
   free(buf);
   editorSetStatusMessage("Can't save! I/O error: %s", strerror(errno));
+  E.mode = 0;
 }
 
 /*** append buffer ***/
@@ -612,7 +632,7 @@ void editorMoveCursor(int key) {
   erow *row = (E.cy >= E.numrows) ? NULL : &E.row[E.cy];
 
   switch (key) {
-  case ARROW_LEFT:
+  case LEFT:
     if (E.cx != 0) {
       E.cx--;
     } else if (E.cy > 0) {
@@ -620,7 +640,7 @@ void editorMoveCursor(int key) {
       E.cx = E.row[E.cy].size;
     }
     break;
-  case ARROW_RIGHT:
+  case RIGHT:
     if (row && E.cx < row->size) {
       E.cx++;
     } else if (row && E.cx == row->size) {
@@ -628,12 +648,12 @@ void editorMoveCursor(int key) {
       E.cx = 0;
     }
     break;
-  case ARROW_UP:
+  case UP:
     if (E.cy != 0) {
       E.cy--;
     }
     break;
-  case ARROW_DOWN:
+  case DOWN:
     if (E.cy < E.numrows) {
       E.cy++;
     }
@@ -687,7 +707,7 @@ void editorProcessKeypress() {
   case CTRL_KEY('h'):
   case DEL_KEY:
     if (c == DEL_KEY)
-      editorMoveCursor(ARROW_RIGHT);
+      editorMoveCursor(RIGHT);
     editorDelChar();
     break;
 
@@ -703,13 +723,13 @@ void editorProcessKeypress() {
 
     int times = E.screenrows;
     while (times--)
-      editorMoveCursor(c == PAGE_UP ? ARROW_UP : ARROW_DOWN);
+      editorMoveCursor(c == PAGE_UP ? UP : DOWN);
   } break;
 
-  case ARROW_UP:
-  case ARROW_DOWN:
-  case ARROW_LEFT:
-  case ARROW_RIGHT:
+  case UP:
+  case DOWN:
+  case LEFT:
+  case RIGHT:
     editorMoveCursor(c);
     break;
 
@@ -733,6 +753,7 @@ void initEditor() {
   E.rx = 0;
   E.rowoff = 0;
   E.coloff = 0;
+  E.mode = 0;
   E.numrows = 0;
   E.row = NULL;
   E.dirty = 0;
