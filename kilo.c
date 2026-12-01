@@ -38,6 +38,8 @@ enum editorKey {
   PAGE_DOWN
 };
 
+enum mode { NORMAL, INSERT };
+
 /*** data ***/
 
 typedef struct erow {
@@ -54,7 +56,7 @@ struct editorConfig {
   int coloff;
   int screenrows;
   int screencols;
-  int mode;
+  enum mode mode;
   int numrows;
   erow *row;
   int dirty;
@@ -117,11 +119,8 @@ int editorReadKey() {
   if (c == '\x1b') {
     char seq[3];
 
-    if (read(STDIN_FILENO, &seq[0], 1) != 1) {
-      if (E.mode)
-        E.mode = 0;
+    if (read(STDIN_FILENO, &seq[0], 1) != 1)
       return '\x1b';
-    }
     if (read(STDIN_FILENO, &seq[1], 1) != 1)
       return '\x1b';
 
@@ -165,30 +164,22 @@ int editorReadKey() {
     }
 
     return '\x1b';
-  } else {
-    if (!E.mode) {
-      switch (c) {
-      case 'h':
-        return LEFT;
-      case 'j':
-        return DOWN;
-      case 'k':
-        return UP;
-      case 'l':
-        return RIGHT;
-      case CTRL_KEY('s'):
-        E.mode = 1;
-      case CTRL_KEY('q'):
-        return c;
-      case 'i':
-        E.mode = 1;
-      default:
-        return '\x1b';
-      }
-    } else {
-      return c;
+  }
+
+  if (E.mode == NORMAL) {
+    switch (c) {
+    case 'h':
+      return LEFT;
+    case 'j':
+      return DOWN;
+    case 'k':
+      return UP;
+    case 'l':
+      return RIGHT;
     }
   }
+
+  return c;
 }
 
 int getCursorPosition(int *rows, int *cols) {
@@ -419,10 +410,12 @@ void editorOpen(char *filename) {
 
 void editorSave() {
   if (E.filename == NULL) {
+    enum mode state = E.mode;
+    E.mode = INSERT;
     E.filename = editorPrompt("Save as: %s (ESC to cancel)");
     if (E.filename == NULL) {
       editorSetStatusMessage("Save aborted");
-      E.mode = 0;
+      E.mode = state;
       return;
     }
   }
@@ -438,7 +431,6 @@ void editorSave() {
         free(buf);
         E.dirty = 0;
         editorSetStatusMessage("%d bytes written to disk", len);
-        E.mode = 0;
         return;
       }
     }
@@ -446,7 +438,6 @@ void editorSave() {
   }
   free(buf);
   editorSetStatusMessage("Can't save! I/O error: %s", strerror(errno));
-  E.mode = 0;
 }
 
 /*** append buffer ***/
@@ -531,9 +522,9 @@ void editorDrawRows(struct abuf *ab) {
 void editorDrawStatusBar(struct abuf *ab) {
   abAppend(ab, "\x1b[7m", 4);
   char status[80], rstatus[80];
-  int len = snprintf(status, sizeof(status), "%.20s - %d lines %s",
+  int len = snprintf(status, sizeof(status), "%.20s - %d lines %s [%s]",
                      E.filename ? E.filename : "[No Name]", E.numrows,
-                     E.dirty ? "(modified)" : "");
+                     E.dirty ? "(modified)" : "", E.mode ? "Insert" : "Normal");
   int rlen = snprintf(rstatus, sizeof(rstatus), "%d/%d", E.cy + 1, E.numrows);
   if (len > E.screencols)
     len = E.screencols;
@@ -733,12 +724,23 @@ void editorProcessKeypress() {
     editorMoveCursor(c);
     break;
 
+  case 'i':
+    if (E.mode == NORMAL) {
+      E.mode = INSERT;
+      break;
+    } else
+      goto insert;
+
   case CTRL_KEY('l'):
+    break;
   case '\x1b':
+    E.mode = NORMAL;
     break;
 
   default:
-    editorInsertChar(c);
+  insert:
+    if (E.mode == INSERT)
+      editorInsertChar(c);
     break;
   }
 
@@ -753,7 +755,7 @@ void initEditor() {
   E.rx = 0;
   E.rowoff = 0;
   E.coloff = 0;
-  E.mode = 0;
+  E.mode = NORMAL;
   E.numrows = 0;
   E.row = NULL;
   E.dirty = 0;
